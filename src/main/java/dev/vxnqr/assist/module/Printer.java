@@ -166,9 +166,9 @@ public final class Printer extends Feature {
 		LocalPlayer p = mc.player;
 		ClientLevel level = mc.level;
 		Vec3 eye = p.getEyePosition();
-		boolean hasFacing = want.getValues().keySet().stream()
+		boolean hasFacing = want.getProperties().stream()
 				.anyMatch(pr -> pr.getName().equals("facing") || pr.getName().equals("orientation"));
-		boolean hasRotation = want.getValues().keySet().stream().anyMatch(pr -> pr.getName().equals("rotation"));
+		boolean hasRotation = want.getProperties().stream().anyMatch(pr -> pr.getName().equals("rotation"));
 		float[] yaws = hasRotation ? ALL_YAWS : CARDINAL_YAWS;
 		float[] pitches = hasFacing ? new float[] {0f, 90f, -90f} : new float[] {0f};
 		float yaw0 = p.getYRot();
@@ -224,11 +224,10 @@ public final class Printer extends Feature {
 		if (got.getBlock() != want.getBlock()) {
 			return false;
 		}
-		for (Map.Entry<Property<?>, Comparable<?>> e : want.getValues().entrySet()) {
-			Property<?> prop = e.getKey();
+		for (Property<?> prop : want.getProperties()) {
 			String n = prop.getName();
 			boolean relevant = ORIENTATION.contains(n) || (n.equals("type") && want.getBlock() instanceof SlabBlock);
-			if (relevant && (!got.hasProperty(prop) || !got.getValue(prop).equals(e.getValue()))) {
+			if (relevant && (!got.hasProperty(prop) || !got.getValue(prop).equals(want.getValue(prop)))) {
 				return false;
 			}
 		}

@@ -10,7 +10,7 @@ public final class Chat {
 	public static void send(String msg) {
 		Minecraft mc = Minecraft.getInstance();
 		if (mc.player != null) {
-			mc.player.displayClientMessage(Component.literal("[Assist] " + msg), false);
+			mc.gui.getChat().addMessage(Component.literal("[Assist] " + msg));
 		}
 	}
 }
