@@ -27,8 +27,8 @@ public final class NoFallDamage extends Feature {
 
 	@Override
 	public void onTick() {
-		if (mc.player.onGround() || mc.player.isFallFlying() || mc.player.isFlying() || mc.player.isSwimming()
-				|| mc.player.isInWater() || mc.player.getAbilities().flying) {
+		if (mc.player.onGround() || mc.player.isFallFlying() || mc.player.isSwimming() || mc.player.isInWater()
+				|| mc.player.getAbilities().flying) {
 			cooldown = 0;
 			return;
 		}
