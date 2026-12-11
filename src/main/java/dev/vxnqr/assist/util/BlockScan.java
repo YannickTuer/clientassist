@@ -4,16 +4,22 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Set;
-import java.util.function.Predicate;
 
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.block.Block;
-import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.LevelChunkSection;
 
-/** Finds loaded blocks of a given set within a sphere, nearest first. Skips chunk sections that cannot contain them. */
+/**
+ * Finds loaded blocks of a given set within a small sphere immediately (one call, no spreading across
+ * ticks) - used where the range is small, such as AutoFarm's harvesting radius. For a large radius use
+ * {@link RadiusScanner} instead, which spreads the work over several ticks so it never freezes a frame.
+ * Only the section's own "all air" flag is used to skip empty sections: an earlier version also used
+ * LevelChunkSection.maybeHas(Predicate), a statistics-based heuristic that could return false for a
+ * section that did contain a wanted block, which made Xray/AutoMiner detect nothing; every non-empty
+ * section is now actually scanned.
+ */
 public final class BlockScan {
 	private BlockScan() {
 	}
@@ -23,7 +29,6 @@ public final class BlockScan {
 		if (wanted.isEmpty()) {
 			return out;
 		}
-		Predicate<BlockState> pred = s -> wanted.contains(s.getBlock());
 		int minCx = (center.getX() - range) >> 4, maxCx = (center.getX() + range) >> 4;
 		int minCz = (center.getZ() - range) >> 4, maxCz = (center.getZ() + range) >> 4;
 		int minY = center.getY() - range, maxY = center.getY() + range;
@@ -38,7 +43,7 @@ public final class BlockScan {
 				for (int i = 0; i < sections.length; i++) {
 					LevelChunkSection sec = sections[i];
 					int baseY = (level.getMinSectionY() + i) << 4;
-					if (baseY + 15 < minY || baseY > maxY || sec.hasOnlyAir() || !sec.maybeHas(pred)) {
+					if (baseY + 15 < minY || baseY > maxY || sec.hasOnlyAir()) {
 						continue;
 					}
 					for (int lx = 0; lx < 16; lx++) {

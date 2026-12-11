@@ -6,6 +6,8 @@ import java.util.List;
 import java.util.Map;
 
 import dev.vxnqr.assist.AssistClient;
+import dev.vxnqr.assist.module.AutoBuild;
+import dev.vxnqr.assist.module.AutoFarm;
 import dev.vxnqr.assist.module.AutoMiner;
 import dev.vxnqr.assist.module.AutoTool;
 import dev.vxnqr.assist.module.ElytraBoost;
@@ -15,6 +17,7 @@ import dev.vxnqr.assist.module.FastPlace;
 import dev.vxnqr.assist.module.Flight;
 import dev.vxnqr.assist.module.Fullbright;
 import dev.vxnqr.assist.module.HudList;
+import dev.vxnqr.assist.module.NoFallDamage;
 import dev.vxnqr.assist.module.Printer;
 import dev.vxnqr.assist.module.Speed;
 import dev.vxnqr.assist.module.Sprint;
@@ -34,11 +37,14 @@ public final class FeatureManager {
 	public static void init() {
 		ALL.add(new FastPlace());
 		ALL.add(new Printer());
+		ALL.add(new AutoBuild());
 		ALL.add(new FastBreak());
 		ALL.add(new AutoTool());
 		ALL.add(new AutoMiner());
+		ALL.add(new AutoFarm());
 		ALL.add(new Xray());
 		ALL.add(new ElytraBoost());
+		ALL.add(new NoFallDamage());
 		ALL.add(new Flight());
 		ALL.add(new Speed());
 		ALL.add(new Sprint());

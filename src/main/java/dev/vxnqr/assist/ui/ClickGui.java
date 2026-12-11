@@ -13,6 +13,7 @@ import dev.vxnqr.assist.core.Config;
 import dev.vxnqr.assist.core.Feature;
 import dev.vxnqr.assist.core.FeatureManager;
 import dev.vxnqr.assist.core.NumSetting;
+import dev.vxnqr.assist.core.SelectableList;
 import dev.vxnqr.assist.core.Setting;
 import dev.vxnqr.assist.core.StrSetting;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -35,7 +36,7 @@ public final class ClickGui extends Screen {
 	private static final int ROW = 12;
 	private static final int ACCENT = 0xFF8A5CFF;
 
-	private enum Kind { HEADER, MODULE, BOOL, NUM, STR, BIND }
+	private enum Kind { HEADER, MODULE, BOOL, NUM, STR, PICKER, BIND }
 
 	private static final class Panel {
 		final Category cat;
@@ -105,7 +106,10 @@ public final class ClickGui extends Screen {
 					continue;
 				}
 				for (Setting<?> s : f.settings) {
-					Kind k = s instanceof BoolSetting ? Kind.BOOL : s instanceof NumSetting ? Kind.NUM : Kind.STR;
+					Kind k = s instanceof BoolSetting ? Kind.BOOL
+							: s instanceof NumSetting ? Kind.NUM
+							: s instanceof SelectableList ? Kind.PICKER
+							: Kind.STR;
 					rows.add(new Row(p.x, y, PW, k, p, f, s));
 					y += ROW;
 				}
@@ -158,6 +162,12 @@ public final class ClickGui extends Screen {
 					}
 					g.text(font, text, r.x() + 8, r.y() + 2, 0xFFE0E0FF);
 				}
+				case PICKER -> {
+					SelectableList s = (SelectableList) r.setting();
+					g.fill(r.x(), r.y(), r.x() + r.w(), r.y() + h, hover ? 0xE0282838 : 0xE0101018);
+					g.text(font, r.setting().name + ": " + s.selectedOrder().size() + " [select]", r.x() + 8, r.y() + 2,
+							0xFFFFD27C);
+				}
 				case BIND -> {
 					g.fill(r.x(), r.y(), r.x() + r.w(), r.y() + h, hover ? 0xE0282838 : 0xE0101018);
 					String k = binding == r.feature() ? "press a key..." : keyName(r.feature().key);
@@ -205,6 +215,8 @@ public final class ClickGui extends Screen {
 					setSlider(r, mx);
 				}
 				case STR -> editing = (StrSetting) r.setting();
+				case PICKER -> net.minecraft.client.Minecraft.getInstance()
+						.setScreen(new BlockSelectScreen(this, r.setting().name, (SelectableList) r.setting()));
 				case BIND -> binding = r.feature();
 			}
 			return true;

@@ -1,19 +1,53 @@
 package dev.vxnqr.assist.util;
 
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
 
-/** Resolves user-typed block names ("diamond_ore, ancient_debris") to block sets. Substring match on the registry path. */
+/** Resolves block names to block sets, and lists all blocks for the picker UI. */
 public final class BlockQuery {
 	private static final Map<String, Set<Block>> CACHE = new HashMap<>();
+	private static List<Block> allSorted;
+	private static Map<String, Block> byIdCache;
 
 	private BlockQuery() {
+	}
+
+	/** Every placeable, non-air block, sorted by registry path. Cached after the first call. */
+	public static List<Block> all() {
+		if (allSorted == null) {
+			List<Block> out = new ArrayList<>();
+			for (Block b : BuiltInRegistries.BLOCK) {
+				if (b != Blocks.AIR && b != Blocks.CAVE_AIR && b != Blocks.VOID_AIR) {
+					out.add(b);
+				}
+			}
+			out.sort(Comparator.comparing(BlockQuery::name));
+			allSorted = out;
+		}
+		return allSorted;
+	}
+
+	/** Exact-id lookup ("diamond_ore" or "minecraft:diamond_ore"), or null if unknown. */
+	public static Block byId(String id) {
+		if (byIdCache == null) {
+			Map<String, Block> m = new HashMap<>();
+			for (Block b : BuiltInRegistries.BLOCK) {
+				m.put(name(b), b);
+			}
+			byIdCache = m;
+		}
+		String p = id.startsWith("minecraft:") ? id.substring("minecraft:".length()) : id;
+		return byIdCache.get(p);
 	}
 
 	public static Set<Block> resolve(String csv) {

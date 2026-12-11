@@ -1,19 +1,19 @@
 package dev.vxnqr.assist.module;
 
-import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
 import dev.vxnqr.assist.core.Category;
 import dev.vxnqr.assist.core.Feature;
+import dev.vxnqr.assist.core.GoalListSetting;
 import dev.vxnqr.assist.core.NumSetting;
-import dev.vxnqr.assist.core.StrSetting;
+import dev.vxnqr.assist.path.PathFollower;
 import dev.vxnqr.assist.path.Pathfinder;
 import dev.vxnqr.assist.util.BlockQuery;
-import dev.vxnqr.assist.util.BlockScan;
 import dev.vxnqr.assist.util.Chat;
 import dev.vxnqr.assist.util.Inv;
+import dev.vxnqr.assist.util.RadiusScanner;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
@@ -24,112 +24,75 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
 
 /**
- * Baritone-style miner. Goals are typed as "name:count" pairs, e.g. "diamond_ore:5, iron_ore:32".
- * Goals are worked through in order; a block counts when the targeted block turns into something else.
- * It finds the nearest matching block in loaded chunks, walks/tunnels there with the A* in Pathfinder,
- * and mines it. It does not collect drops, eat, fight, build bridges, or pillar up.
+ * Baritone-style miner. Pick blocks and a count each with the "Goals" picker. Goals are worked through
+ * in order; a block counts when the targeted position turns into something else. It finds the nearest
+ * matching block in loaded chunks (RadiusScanner), walks/tunnels there with the A* in Pathfinder, and
+ * mines it. It does not collect drops, eat, fight, build bridges, or pillar up.
  */
 public final class AutoMiner extends Feature {
 	private static final int MAX_NODES = 6000;
-	private static final int MAX_CANDIDATES = 12;
 
-	private final StrSetting goals = add(new StrSetting("Goals", "diamond_ore:5,iron_ore:16"));
-	private final NumSetting range = add(new NumSetting("Range", 40, 10, 64, 2));
+	public final GoalListSetting goals = add(new GoalListSetting("Goals"));
+	private final NumSetting range = add(new NumSetting("Range", 64, 10, 256, 8));
 
-	private static final class Goal {
-		final String name;
-		final Set<Block> blocks;
-		int remaining;
-
-		Goal(String name, Set<Block> blocks, int remaining) {
-			this.name = name;
-			this.blocks = blocks;
-			this.remaining = remaining;
-		}
-	}
-
-	private final List<Goal> queue = new ArrayList<>();
+	private final PathFollower follower = new PathFollower(true);
+	private final RadiusScanner scanner = new RadiusScanner();
 	private final Set<Long> unreachable = new HashSet<>();
-	private List<BlockPos> candidates = new ArrayList<>();
+	private int goalIndex;
 	private BlockPos target;
-	private List<BlockPos> path;
-	private int index;
-	private int stuckTicks;
-	private int repaths;
-	private int idleTicks;
+	private int rescanTimer;
 	private int searchFails;
-	private Vec3 lastPos = Vec3.ZERO;
+	private int noPathFails;
 
 	public AutoMiner() {
-		super("AutoMiner", "Mines a list of blocks for you (name:count), walking and tunnelling.", Category.MINING);
+		super("AutoMiner", "Mines the picked blocks (name + count) for you, walking and tunnelling.", Category.MINING);
 		stopOnWorldLeave = true;
 	}
 
 	@Override
 	public void onEnable() {
-		queue.clear();
-		unreachable.clear();
-		candidates.clear();
-		target = null;
-		path = null;
-		searchFails = 0;
-		for (String part : goals.get().split(",")) {
-			String s = part.trim();
-			if (s.isEmpty()) {
-				continue;
-			}
-			String name = s;
-			int count = 1;
-			int colon = s.lastIndexOf(':');
-			if (colon > 0 && !s.endsWith(":")) {
-				name = s.substring(0, colon).trim();
-				try {
-					count = Integer.parseInt(s.substring(colon + 1).trim());
-				} catch (NumberFormatException e) {
-					Chat.send("AutoMiner: bad count in '" + s + "'.");
-					setEnabled(false);
-					return;
-				}
-			}
-			Set<Block> blocks = BlockQuery.resolve(name);
-			if (blocks.isEmpty() || count <= 0) {
-				Chat.send("AutoMiner: no block matches '" + name + "' (or count <= 0).");
-				setEnabled(false);
-				return;
-			}
-			queue.add(new Goal(name, blocks, count));
-		}
-		if (queue.isEmpty()) {
-			Chat.send("AutoMiner: goal list is empty.");
+		if (goals.get().isEmpty()) {
+			Chat.send("AutoMiner: pick at least one block in the Goals list first.");
 			setEnabled(false);
+			return;
 		}
+		for (GoalListSetting.Entry e : goals.get()) {
+			if (BlockQuery.byId(e.id) == null) {
+				Chat.send("AutoMiner: unknown block '" + e.id + "' in Goals, skipping it.");
+			}
+		}
+		goalIndex = 0;
+		unreachable.clear();
+		target = null;
+		follower.clear();
+		rescanTimer = 0;
+		searchFails = 0;
+		noPathFails = 0;
 	}
 
 	@Override
 	public void onDisable() {
-		releaseKeys();
+		follower.release(mc);
 		target = null;
-		path = null;
 	}
 
 	@Override
 	public String info() {
-		Goal g = current();
-		return g == null ? null : g.name + " " + g.remaining;
+		GoalListSetting.Entry g = currentGoal();
+		return g == null ? null : g.id + " " + g.count;
 	}
 
-	private Goal current() {
-		for (Goal g : queue) {
-			if (g.remaining > 0) {
-				return g;
-			}
+	private GoalListSetting.Entry currentGoal() {
+		List<GoalListSetting.Entry> list = goals.get();
+		while (goalIndex < list.size() && list.get(goalIndex).count <= 0) {
+			goalIndex++;
 		}
-		return null;
+		return goalIndex < list.size() ? list.get(goalIndex) : null;
 	}
 
 	@Override
 	public void onTick() {
-		Goal goal = current();
+		GoalListSetting.Entry goal = currentGoal();
 		if (goal == null) {
 			Chat.send("AutoMiner: all goals done.");
 			setEnabled(false);
@@ -138,131 +101,86 @@ public final class AutoMiner extends Feature {
 		LocalPlayer p = mc.player;
 		ClientLevel level = mc.level;
 		if (mc.screen != null) {
-			releaseKeys();
+			follower.release(mc);
 			return;
 		}
 
-		if (target != null && !goal.blocks.contains(level.getBlockState(target).getBlock())) {
-			goal.remaining--;
+		Block wanted = BlockQuery.byId(goal.id);
+		if (wanted == null) {
+			goal.count = 0;
+			goalIndex++;
+			return;
+		}
+		if (target != null && level.getBlockState(target).getBlock() != wanted) {
+			// the block is gone: either we mined it, or it was changed by something else; either way move on
+			goal.count--;
 			target = null;
-			path = null;
+			follower.clear();
 			return;
 		}
+
 		if (target == null) {
-			releaseKeys();
-			if (idleTicks-- > 0) {
-				return;
-			}
-			chooseTarget(goal, level, p);
+			findTarget(level, p, wanted);
 			return;
 		}
-		if (path == null) {
-			path = Pathfinder.find(level, p.blockPosition(), target, MAX_NODES, range.getInt() + 8);
+
+		if (!follower.hasPath()) {
+			List<BlockPos> path = Pathfinder.find(level, p.blockPosition(), target, MAX_NODES, range.getInt() + 8);
 			if (path == null) {
-				unreachable.add(target.asLong());
-				target = null;
-				return;
-			}
-			index = 0;
-			stuckTicks = 0;
-			lastPos = p.position();
-		}
-		follow(level, p);
-	}
-
-	private void chooseTarget(Goal goal, ClientLevel level, LocalPlayer p) {
-		if (candidates.isEmpty()) {
-			for (BlockPos c : BlockScan.scan(level, p.blockPosition(), range.getInt(), goal.blocks, 64)) {
-				if (!unreachable.contains(c.asLong())) {
-					candidates.add(c);
-				}
-				if (candidates.size() >= MAX_CANDIDATES) {
-					break;
-				}
-			}
-			if (candidates.isEmpty()) {
-				if (++searchFails >= 3) {
-					Chat.send("AutoMiner: no reachable '" + goal.name + "' within " + range.getInt() + " blocks, stopping.");
-					setEnabled(false);
-				}
-				idleTicks = 40;
-				return;
-			}
-		}
-		// try one candidate per tick so the A* cost is spread out
-		BlockPos c = candidates.remove(0);
-		List<BlockPos> found = Pathfinder.find(level, p.blockPosition(), c, MAX_NODES, range.getInt() + 8);
-		if (found == null) {
-			unreachable.add(c.asLong());
-			return;
-		}
-		searchFails = 0;
-		candidates.clear();
-		target = c;
-		path = found;
-		index = 0;
-		stuckTicks = 0;
-		repaths = 0;
-		lastPos = p.position();
-	}
-
-	private void follow(ClientLevel level, LocalPlayer p) {
-		BlockPos cur = p.blockPosition();
-		for (int j = path.size() - 1; j >= index; j--) {
-			if (cur.equals(path.get(j))) {
-				index = j + 1;
-				break;
-			}
-		}
-		if (index >= path.size()) {
-			if (!Pathfinder.reaches(cur, target)) {
-				path = null;
-				return;
-			}
-			releaseKeys();
-			mine(target, level, p);
-			return;
-		}
-
-		BlockPos next = path.get(index);
-		List<BlockPos> clear = new ArrayList<>(3);
-		clear.add(next);
-		clear.add(next.above());
-		if (next.getY() > cur.getY()) {
-			clear.add(cur.above(2));
-		} else if (next.getY() < cur.getY()) {
-			clear.add(next.above(2));
-		}
-		for (BlockPos c : clear) {
-			if (Pathfinder.solid(level, c)) {
-				releaseKeys();
-				mine(c, level, p);
-				return;
-			}
-		}
-
-		double dx = next.getX() + 0.5 - p.getX();
-		double dz = next.getZ() + 0.5 - p.getZ();
-		if (dx * dx + dz * dz > 0.01) {
-			p.setYRot((float) (Math.toDegrees(Math.atan2(dz, dx)) - 90.0));
-			p.setXRot(0f);
-		}
-		mc.options.keyUp.setDown(dx * dx + dz * dz > 0.01);
-		mc.options.keyJump.setDown(next.getY() > cur.getY() && p.onGround());
-
-		if (p.position().distanceToSqr(lastPos) < 0.0004) {
-			if (++stuckTicks > 40) {
-				stuckTicks = 0;
-				path = null;
-				if (++repaths > 4 && target != null) {
+				if (++noPathFails > 2) {
 					unreachable.add(target.asLong());
 					target = null;
-					repaths = 0;
+					noPathFails = 0;
 				}
+				return;
 			}
-		} else {
-			stuckTicks = 0;
-			lastPos = p.position();
+			noPathFails = 0;
+			follower.setPath(path, p);
+		}
+
+		PathFollower.Result r = follower.step(level, p);
+		switch (r.kind()) {
+			case ARRIVED -> mine(target, level, p);
+			case BLOCKED -> mine(r.blocker(), level, p);
+			case STUCK -> {
+				unreachable.add(target.asLong());
+				target = null;
+			}
+			case MOVING -> {
+			}
+		}
+	}
+
+	private void findTarget(ClientLevel level, LocalPlayer p, Block wanted) {
+		if (rescanTimer <= 0) {
+			rescanTimer = 10;
+			scanner.restart(level, p.blockPosition(), range.getInt(), Set.of(wanted), 64);
+		}
+		rescanTimer--;
+		boolean done = scanner.tick(level, 24);
+		if (!scanner.results().isEmpty()) {
+			pickFromResults(level, p);
+			return;
+		}
+		if (done) {
+			if (++searchFails >= 6) {
+				Chat.send("AutoMiner: no reachable '" + BlockQuery.name(wanted) + "' within " + range.getInt()
+						+ " blocks, stopping.");
+				setEnabled(false);
+			}
+			rescanTimer = 30;
+		}
+	}
+
+	private void pickFromResults(ClientLevel level, LocalPlayer p) {
+		for (BlockPos c : scanner.results()) {
+			if (unreachable.contains(c.asLong())) {
+				continue;
+			}
+			searchFails = 0;
+			target = c;
+			follower.clear();
+			return;
 		}
 	}
 
@@ -270,7 +188,7 @@ public final class AutoMiner extends Feature {
 		Vec3 eye = p.getEyePosition();
 		Vec3 center = Vec3.atCenterOf(pos);
 		if (eye.distanceTo(center) > 4.5) {
-			path = null;
+			follower.clear();
 			return;
 		}
 		BlockState state = level.getBlockState(pos);
@@ -284,10 +202,5 @@ public final class AutoMiner extends Feature {
 		Direction face = Direction.getApproximateNearest(-dx, -dy, -dz);
 		mc.gameMode.continueDestroyBlock(pos, face);
 		p.swing(InteractionHand.MAIN_HAND);
-	}
-
-	private void releaseKeys() {
-		mc.options.keyUp.setDown(false);
-		mc.options.keyJump.setDown(false);
 	}
 }
