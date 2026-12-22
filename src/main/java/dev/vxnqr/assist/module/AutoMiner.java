@@ -11,6 +11,7 @@ import dev.vxnqr.assist.core.NumSetting;
 import dev.vxnqr.assist.path.PathFollower;
 import dev.vxnqr.assist.path.Pathfinder;
 import dev.vxnqr.assist.util.BlockQuery;
+import dev.vxnqr.assist.util.BlockBreak;
 import dev.vxnqr.assist.util.Chat;
 import dev.vxnqr.assist.util.Inv;
 import dev.vxnqr.assist.util.RadiusScanner;
@@ -18,7 +19,6 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
-import net.minecraft.world.InteractionHand;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
@@ -200,7 +200,6 @@ public final class AutoMiner extends Feature {
 		p.setYRot((float) (Math.toDegrees(Math.atan2(dz, dx)) - 90.0));
 		p.setXRot((float) -Math.toDegrees(Math.atan2(dy, Math.hypot(dx, dz))));
 		Direction face = Direction.getApproximateNearest(-dx, -dy, -dz);
-		mc.gameMode.continueDestroyBlock(pos, face);
-		p.swing(InteractionHand.MAIN_HAND);
+		BlockBreak.breakBlock(level, p, pos, face, 6);
 	}
 }

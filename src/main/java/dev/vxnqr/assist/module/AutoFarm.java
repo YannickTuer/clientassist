@@ -8,6 +8,7 @@ import dev.vxnqr.assist.core.BoolSetting;
 import dev.vxnqr.assist.core.Category;
 import dev.vxnqr.assist.core.Feature;
 import dev.vxnqr.assist.core.NumSetting;
+import dev.vxnqr.assist.util.BlockBreak;
 import dev.vxnqr.assist.util.BlockScan;
 import dev.vxnqr.assist.util.Inv;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -16,7 +17,6 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.item.Item;
-import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
@@ -84,7 +84,7 @@ public final class AutoFarm extends Feature {
 			Item seed = SEED_FOR.get(block);
 			BlockPos support = pos.below();
 			int seedSlot = replant.get() && seed != null ? Inv.findHotbar(p.getInventory(), seed) : -1;
-			breakBlock(pos, level, p);
+			BlockBreak.breakBlock(level, p, pos, Direction.UP, MAX_BREAK_CALLS);
 			if (seedSlot >= 0 && level.getBlockState(pos).isAir()) {
 				replant(pos, support, seedSlot, p);
 			}
@@ -102,18 +102,8 @@ public final class AutoFarm extends Feature {
 		return true;
 	}
 
-	private void breakBlock(BlockPos pos, ClientLevel level, LocalPlayer p) {
-		// crops have 0 hardness, so one real call almost always breaks them already; the loop is just a
-		// safety margin, and like FastBreak this only ever calls the real method, never writes its fields.
-		for (int i = 0; i < MAX_BREAK_CALLS && !level.getBlockState(pos).isAir(); i++) {
-			mc.gameMode.continueDestroyBlock(pos, Direction.UP);
-		}
-		p.swing(InteractionHand.MAIN_HAND);
-	}
-
 	private void replant(BlockPos cropPos, BlockPos support, int seedSlot, LocalPlayer p) {
 		int prevSlot = p.getInventory().getSelectedSlot();
-		ItemStack stack = p.getInventory().getItem(seedSlot);
 		Vec3 hitVec = Vec3.atCenterOf(support).add(0, 0.5, 0);
 		BlockHitResult hit = new BlockHitResult(hitVec, Direction.UP, support, false);
 		p.getInventory().setSelectedSlot(seedSlot);

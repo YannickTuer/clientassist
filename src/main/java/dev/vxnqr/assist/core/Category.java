@@ -4,6 +4,8 @@ public enum Category {
 	BUILDING("Building"),
 	MINING("Mining"),
 	MOVEMENT("Movement"),
+	COMBAT("Combat"),
+	PLAYER("Player"),
 	RENDER("Render");
 
 	public final String label;
